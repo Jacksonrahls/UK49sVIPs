@@ -4,6 +4,7 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { fileURLToPath } from "url";
 import { requireAuth } from "../auth.js";
+import { notifyTelegram } from "../telegram.js";
 
 export default function createChatRouter(appName) {
   const router = Router();
@@ -28,6 +29,7 @@ export default function createChatRouter(appName) {
     if (!visitorId || !message) return res.status(400).json({ success: false, message: "A message is required." });
     const chats = await read();
     let chat = chats.find((c) => c.visitorId === visitorId && c.status !== "closed");
+    const isNew = !chat;
     const now = new Date().toISOString();
     if (!chat) {
       chat = { id: randomUUID(), visitorId, name, status: "open", createdAt: now, updatedAt: now, messages: [] };
@@ -36,6 +38,7 @@ export default function createChatRouter(appName) {
     chat.messages.push({ id: randomUUID(), sender: "visitor", text: message, createdAt: now });
     chat.updatedAt = now;
     await write(chats);
+    await notifyTelegram({ appName, conversation: chat, message, isNew });
     res.status(201).json({ success: true, conversation: chat, conversion: chat });
   });
 
@@ -57,6 +60,7 @@ export default function createChatRouter(appName) {
     chat.messages.push({ id: randomUUID(), sender: "visitor", text: message, createdAt: now });
     chat.updatedAt = now;
     await write(chats);
+    await notifyTelegram({ appName, conversation: chat, message, isNew: false });
     res.status(201).json({ success: true, conversation: chat, conversion: chat });
   });
 

@@ -1,13 +1,13 @@
 services:
   - type: web
-    name: uk49svips
+    name: uk49s-api
     runtime: node
     rootDir: server
     buildCommand: npm ci
     startCommand: npm start
     healthCheckPath: /api/health
     disk:
-      name: uk49svips-storage
+      name: uk49s-storage
       mountPath: /opt/render/project/src/server/storage
       sizeGB: 1
     envVars:
@@ -20,9 +20,9 @@ services:
       - key: UPLOADS_DIR
         value: /opt/render/project/src/server/storage/uploads
       - key: ADMIN_USERNAME
-        sync: true
+        sync: false
       - key: ADMIN_PASSWORD
-        sync: true
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: SCRAPE_WEBHOOK_SECRET
@@ -30,7 +30,7 @@ services:
 
 
 staticSites:
-  - name: uk49svips-frontend
+  - name: uk49s-frontend
     rootDir: jacksonapp/client
     buildCommand: npm ci && npm run build
     publishPath: dist
@@ -38,7 +38,7 @@ staticSites:
       - key: NODE_VERSION
         value: 22.16.0
       - key: VITE_API_BASE_URL
-        value: https://uk49svips.onrender.com
+        value: https://uk49s-2.onrender.com
       - key: VITE_APP_PREFIX
         value: /app2
     routes:
