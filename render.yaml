@@ -20,9 +20,9 @@ services:
       - key: UPLOADS_DIR
         value: /opt/render/project/src/server/storage/uploads
       - key: ADMIN_USERNAME
-        sync: false
+        sync: true
       - key: ADMIN_PASSWORD
-        sync: false
+        sync: true
       - key: JWT_SECRET
         generateValue: true
       - key: SCRAPE_WEBHOOK_SECRET
