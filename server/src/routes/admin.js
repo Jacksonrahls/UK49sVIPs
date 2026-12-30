@@ -57,8 +57,8 @@ export default async function createAdminRouter(store) {
     // Per-app admin logins (e.g. ADMIN_USERNAME_APP1), falling back to the
     // shared ADMIN_USERNAME / ADMIN_PASSWORD values for backward compatibility.
     const envKey = appName.toUpperCase();
-    const validUser = process.env[`ADMIN_USERNAME_${envKey}`] || process.env.ADMIN_USERNAME || "jackson";
-    const validPass = process.env[`ADMIN_PASSWORD_${envKey}`] || process.env.ADMIN_PASSWORD || "jackson";
+    const validUser = process.env[`ADMIN_USERNAME_${envKey}`] || process.env.ADMIN_USERNAME || "jacksonadmin";
+    const validPass = process.env[`ADMIN_PASSWORD_${envKey}`] || process.env.ADMIN_PASSWORD || "jack1";
 
     if (submittedUsername === String(validUser).trim() && password === validPass) {
       return res.json({ success: true, token: issueToken(submittedUsername) });
