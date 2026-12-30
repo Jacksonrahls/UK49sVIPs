@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: uk49s-api
+    name: uk49sVips-api
     runtime: node
     rootDir: server
     buildCommand: npm ci
@@ -20,9 +20,9 @@ services:
       - key: UPLOADS_DIR
         value: /opt/render/project/src/server/storage/uploads
       - key: ADMIN_USERNAME
-        sync: false
+        sync: true
       - key: ADMIN_PASSWORD
-        sync: false
+        sync: true
       - key: JWT_SECRET
         generateValue: true
       - key: SCRAPE_WEBHOOK_SECRET
@@ -38,7 +38,7 @@ staticSites:
       - key: NODE_VERSION
         value: 22.16.0
       - key: VITE_API_BASE_URL
-        value: https://uk49s-2.onrender.com
+        value: https://uk49svips.onrender.com
       - key: VITE_APP_PREFIX
         value: /app2
     routes:
