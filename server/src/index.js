@@ -10,6 +10,7 @@ import createFixedNumbersRouter from "./routes/fixedNumbers.js";
 import createWinningProofsRouter from "./routes/winningProofs.js";
 import createTestimonialsRouter from "./routes/testimonials.js";
 import createChatRouter from "./routes/chat.js";
+import { createTelegramWebhookRouter } from "./telegram.js";
 import { scrapeResults } from "./scraper.js";
 import { UPLOADS_ROOT, createAppStore, migrateLegacyData } from "./store.js";
 import { APPS } from "./apps.js";
@@ -25,6 +26,7 @@ app.use("/uploads", express.static(UPLOADS_ROOT));
 
 // General (shared by every frontend): draw results are the same for all apps.
 app.use("/api/results", resultsRouter);
+app.use("/api/telegram", createTelegramWebhookRouter());
 
 // App-specific: everything else is namespaced under /api/:app so the server
 // can tell which frontend is making the request and serve that app's data.

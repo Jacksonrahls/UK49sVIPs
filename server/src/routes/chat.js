@@ -38,7 +38,7 @@ export default function createChatRouter(appName) {
     chat.messages.push({ id: randomUUID(), sender: "visitor", text: message, createdAt: now });
     chat.updatedAt = now;
     await write(chats);
-    await notifyTelegram({ appName, conversation: chat, message, isNew });
+    void notifyTelegram({ appName, conversation: chat, message, isNew });
     res.status(201).json({ success: true, conversation: chat, conversion: chat });
   });
 
@@ -60,7 +60,7 @@ export default function createChatRouter(appName) {
     chat.messages.push({ id: randomUUID(), sender: "visitor", text: message, createdAt: now });
     chat.updatedAt = now;
     await write(chats);
-    await notifyTelegram({ appName, conversation: chat, message, isNew: false });
+    void notifyTelegram({ appName, conversation: chat, message, isNew: false });
     res.status(201).json({ success: true, conversation: chat, conversion: chat });
   });
 
