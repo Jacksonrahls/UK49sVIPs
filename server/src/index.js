@@ -71,7 +71,7 @@ app.get("/api/scrape", async (req, res) => {
 // Keep Multer/upload failures (e.g. file too large) as JSON instead of
 // falling through to Express's default HTML error page.
 app.use((err, req, res, next) => {
-  if (err instanceof multer.MulterError) {
+  if (err instanceof multer.MulterError || err.message?.startsWith("Please upload a JPG")) {
     return res.status(400).json({ success: false, message: err.message });
   }
   next(err);

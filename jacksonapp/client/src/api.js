@@ -63,12 +63,15 @@ async function uploadRequest(path, formData, method = "POST") {
 
 export const api = {
   getResults: () => request("/results"),
-  startChat: (visitorId, message, name) => request(`${APP}/chat/conversations`, { method: "POST", body: JSON.stringify({ visitorId, message, name }) }),
+  startChat: (visitorId, message, name, email, phone) => request(`${APP}/chat/conversations`, { method: "POST", body: JSON.stringify({ visitorId, message, name, email, phone }) }),
   sendChatMessage: (id, visitorId, message) => request(`${APP}/chat/conversations/${id}/messages`, { method: "POST", body: JSON.stringify({ visitorId, message }) }),
+  uploadVisitorChatImage: (id, visitorId, file, message = "") => { const fd = new FormData(); fd.append("visitorId", visitorId); fd.append("message", message); fd.append("image", file); return uploadRequest(`${APP}/chat/conversations/${id}/attachments`, fd); },
+  uploadAdminChatImage: (id, file, message = "") => { const fd = new FormData(); fd.append("message", message); fd.append("image", file); return uploadRequest(`${APP}/chat/admin/conversations/${id}/attachments`, fd); },
   getChat: (id, visitorId) => request(`${APP}/chat/conversations/${id}?visitorId=${encodeURIComponent(visitorId)}`),
   getAdminChats: () => request(`${APP}/chat/admin/conversations`),
   replyChat: (id, message) => request(`${APP}/chat/admin/conversations/${id}/messages`, { method: "POST", body: JSON.stringify({ message }) }),
   setChatStatus: (id, status) => request(`${APP}/chat/admin/conversations/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  updateChat: (id, updates) => request(`${APP}/chat/admin/conversations/${id}`, { method: "PATCH", body: JSON.stringify(updates) }),
   getPublicSettings: () => request(`${APP}/settings/public`).then((d) => d.settings),
   login: (username, password) =>
     request(`${APP}/admin/login`, { method: "POST", body: JSON.stringify({ username, password }) }),

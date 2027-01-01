@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api";
+import { api, assetUrl } from "../api";
 
 const VISITOR_KEY = "uk49s_chat_visitor";
 const CHAT_KEY = "uk49s_chat_id";
@@ -25,8 +25,12 @@ export default function ChatPage() {
   const [visitorId] = useState(getVisitorId);
   const [chatId, setChatId] = useState(() => localStorage.getItem(CHAT_KEY));
   const [messages, setMessages] = useState([]);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(() => localStorage.getItem("uk49s_customer_name") || "");
+  const [email, setEmail] = useState(() => localStorage.getItem("uk49s_customer_email") || "");
+  const [phone, setPhone] = useState(() => localStorage.getItem("uk49s_customer_phone") || "");
   const [draft, setDraft] = useState("");
+  const [image, setImage] = useState(null);
+  const fileInput = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const bottom = useRef(null);
@@ -44,17 +48,24 @@ export default function ChatPage() {
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
 
   async function send(e) {
-    e.preventDefault(); if (!draft.trim() || busy) return;
+    e.preventDefault(); if ((!draft.trim() && !image) || busy) return;
     setBusy(true); setError("");
     try {
-      const r = chatId
-        ? await api.sendChatMessage(chatId, visitorId, draft.trim())
-        : await api.startChat(visitorId, draft.trim(), name.trim());
+      let r;
+      if (!chatId) {
+        if (!draft.trim()) throw new Error("Please send a message to start the conversation.");
+        r = await api.startChat(visitorId, draft.trim(), name.trim(), email.trim(), phone.trim());
+      } else if (image) {
+        r = await api.uploadVisitorChatImage(chatId, visitorId, image, draft.trim());
+      } else {
+        r = await api.sendChatMessage(chatId, visitorId, draft.trim());
+      }
       const conversation = getConversation(r);
+      if (!chatId) { localStorage.setItem("uk49s_customer_name", name.trim()); localStorage.setItem("uk49s_customer_email", email.trim()); localStorage.setItem("uk49s_customer_phone", phone.trim()); }
       setChatId(conversation.id);
       localStorage.setItem(CHAT_KEY, conversation.id);
       setMessages(conversation.messages || []);
-      setDraft("");
+      setDraft(""); setImage(null); if (fileInput.current) fileInput.current.value = "";
     } catch (err) { setError(err.message || "Message could not be sent."); }
     finally { setBusy(false); }
   }
@@ -65,12 +76,12 @@ export default function ChatPage() {
       <header className="chat-panel__header"><div><strong>Live support</strong><small>We usually respond as soon as possible.</small></div></header>
       <div className="chat-panel__messages">
         {!messages.length && <p className="chat-empty">Hello! How can we help you today?</p>}
-        {!chatId && <input className="chat-name" value={name} onChange={e => setName(e.target.value)} placeholder="Your name (optional)" maxLength={80} />}
-        {messages.map(m => <div key={m.id} className={`chat-bubble chat-bubble--${m.sender}`}><span>{m.sender === "admin" ? "Support" : "You"}</span><p>{m.text}</p><time>{new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time></div>)}
+        {!chatId && <div className="chat-customer-form"><strong>Welcome. Let’s get you connected.</strong><p>Share your details once so our team can recognise you when you return.</p><input className="chat-name" value={name} onChange={e => setName(e.target.value)} placeholder="Your full name" maxLength={80} required /><input className="chat-name" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="Email address" maxLength={160} required /><input className="chat-name" type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="Phone number (optional)" maxLength={40} /></div>}
+        {messages.map(m => <div key={m.id} className={`chat-bubble chat-bubble--${m.sender}`}><span>{m.sender === "admin" ? "Support" : "You"}</span>{m.text && <p>{m.text}</p>}{m.attachment && <a className="chat-image-link" href={assetUrl(m.attachment.url)} target="_blank" rel="noreferrer"><img src={assetUrl(m.attachment.url)} alt={m.attachment.name || "Uploaded image"} /><small>View image · {m.attachment.name}</small></a>}<time>{new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time></div>)}
         <div ref={bottom} />
       </div>
       {error && <p className="chat-error">{error}</p>}
-      <form className="chat-panel__form" onSubmit={send}><input value={draft} onChange={e => setDraft(e.target.value)} placeholder="Type your message..." maxLength={2000} aria-label="Message" /><button disabled={busy || !draft.trim()}>{busy ? "Sending…" : "Send"}</button></form>
+      <form className="chat-panel__form" onSubmit={send}><label className="chat-attach-button" title="Attach an image">＋<input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={e=>setImage(e.target.files?.[0]||null)} hidden disabled={!chatId || busy}/></label><input value={draft} onChange={e => setDraft(e.target.value)} placeholder="Type your message..." maxLength={2000} aria-label="Message" /><button disabled={busy || (!draft.trim() && !image) || (!chatId && (!name.trim() || !email.trim()))}>{busy ? "Sending…" : "Send"}</button></form>{image && <div className="chat-selected-file">{image.name} <button type="button" onClick={()=>{setImage(null);if(fileInput.current)fileInput.current.value=""}}>Remove</button></div>}
       </div>
     </section>;
 }
