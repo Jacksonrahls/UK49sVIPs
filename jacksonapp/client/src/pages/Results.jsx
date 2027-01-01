@@ -8,7 +8,20 @@ export default function Results() {
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    api.getResults().then(setResults).catch((e) => setError(e.message));
+    let active = true;
+    const load = async () => {
+      try {
+        const latest = await api.getResults();
+        if (active) { setResults(latest); setError(null); }
+      } catch (e) {
+        if (active) setError(e.message);
+      }
+    };
+    load();
+    // Refresh the visible results automatically without requiring visitors
+    // to reload the page. The backend independently refreshes the source feed.
+    const timer = window.setInterval(load, 60_000);
+    return () => { active = false; window.clearInterval(timer); };
   }, []);
 
   const draws = results?.draws || {};

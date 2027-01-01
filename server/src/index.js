@@ -42,11 +42,38 @@ for (const appName of APPS) {
 
 app.get("/api/health", (req, res) => res.json({ success: true, uptime: process.uptime() }));
 
-// Results are refreshed on demand rather than on a schedule — a background cron
-// job would keep the process doing work (and using resources) even when nobody
-// is visiting the site. Trigger a fresh scrape by requesting this URL with the
-// matching secret:
-//   GET /api/scrape?secret=<SCRAPE_WEBHOOK_SECRET>
+// Results must refresh even when nobody is visiting the website. Run an
+// automatic scrape at startup and every 5 minutes. The source feed remains the
+// authority: failed/invalid responses are logged and never overwrite good data.
+const RESULTS_REFRESH_MS = Math.max(60_000, Number(process.env.RESULTS_REFRESH_MS) || 5 * 60_000);
+let scrapeInProgress = false;
+async function refreshResults(reason = "scheduled") {
+  if (scrapeInProgress) {
+    console.log(`[scraper] ${reason}: skipped; another refresh is in progress`);
+    return;
+  }
+  scrapeInProgress = true;
+  try {
+    const settings = await Promise.all(APPS.map((a) => createAppStore(a).getSettings()));
+    if (settings.some((s) => s.manualOverride)) {
+      console.log(`[scraper] ${reason}: skipped because manual override is enabled`);
+      return;
+    }
+    const result = await scrapeResults();
+    console.log(`[scraper] ${reason}: refreshed successfully at ${result.updatedAt}`);
+  } catch (err) {
+    console.error(`[scraper] ${reason}: refresh failed:`, err?.stack || err);
+  } finally {
+    scrapeInProgress = false;
+  }
+}
+
+// Give the server time to finish listening before the first source request.
+setTimeout(() => refreshResults("startup"), 10_000);
+setInterval(() => refreshResults("automatic"), RESULTS_REFRESH_MS);
+
+// Manual secured trigger remains available for operations and diagnostics:
+// GET /api/scrape?secret=<SCRAPE_WEBHOOK_SECRET>
 const SCRAPE_WEBHOOK_SECRET = process.env.SCRAPE_WEBHOOK_SECRET || "scrape-me";
 
 app.get("/api/scrape", async (req, res) => {
@@ -54,16 +81,15 @@ app.get("/api/scrape", async (req, res) => {
   if (!secret || secret !== SCRAPE_WEBHOOK_SECRET) {
     return res.status(403).json({ success: false, message: "Invalid or missing secret." });
   }
-  // Results are shared, so if any app has paused scraping (manual override),
-  // skip so the shared results aren't overwritten by the scheduled webhook.
-  const settings = await Promise.all(APPS.map((a) => createAppStore(a).getSettings()));
-  if (settings.some((s) => s.manualOverride)) {
-    return res.json({ success: true, result: { skipped: true, reason: "manual-override" } });
-  }
   try {
+    const settings = await Promise.all(APPS.map((a) => createAppStore(a).getSettings()));
+    if (settings.some((s) => s.manualOverride)) {
+      return res.json({ success: true, result: { skipped: true, reason: "manual-override" } });
+    }
     const result = await scrapeResults();
     res.json({ success: true, result });
   } catch (err) {
+    console.error("[scraper] manual refresh failed:", err?.stack || err);
     res.status(502).json({ success: false, message: err.message });
   }
 });
