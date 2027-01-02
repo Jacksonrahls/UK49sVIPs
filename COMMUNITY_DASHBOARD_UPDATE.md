@@ -28,3 +28,11 @@ Admin moderation: `/admin/testimonials` (existing admin login required)
 ## Moderation workflow
 Visitor submits -> Pending review -> Owner approves -> Visible in Community Hub.
 Rejecting or deleting a submission keeps it out of the public feed. Approval is always an explicit admin action.
+
+
+## Winning Proof reliability and capacity update
+- Increased the winning-proof capacity from 4 to 15 in both backend validation and the admin upload screen.
+- JSON writes now use temporary-file plus atomic rename to avoid partially written proof records.
+- Upload/delete operations are serialized in the backend process to prevent overlapping requests from overwriting one another.
+- Upload failures clean up the newly uploaded image file.
+- Keep the Render persistent disk mounted at `/opt/render/project/src/server/storage`, with `DATA_DIR=/opt/render/project/src/server/storage/data` and `UPLOADS_DIR=/opt/render/project/src/server/storage/uploads`. If these paths are not on the mounted persistent disk, a redeploy/restart can make old repository data appear again. Use one backend instance for this disk-backed JSON store; multiple backend instances need shared database storage.

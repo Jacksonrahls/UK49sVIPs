@@ -8,7 +8,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "..", "data");
 const RESULTS_FILE = path.join(DATA_DIR, "results.json");
 export const UPLOADS_ROOT = process.env.UPLOADS_DIR || path.join(__dirname, "..", "uploads");
-export const MAX_WINNING_PROOFS = 4;
+export const MAX_WINNING_PROOFS = 15;
 export const MAX_TESTIMONIALS = 10;
 
 const DEFAULT_RESULTS = {
@@ -67,7 +67,16 @@ async function readJson(file, fallback) {
 
 async function writeJson(file, data) {
   await ensureParentDir(file);
-  await fs.writeFile(file, JSON.stringify(data, null, 2));
+  // Write a complete temporary file first, then atomically replace the live
+  // JSON file. This prevents interrupted writes from leaving truncated data.
+  const tempFile = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(tempFile, JSON.stringify(data, null, 2), { flag: "wx" });
+    await fs.rename(tempFile, file);
+  } catch (error) {
+    await fs.unlink(tempFile).catch(() => {});
+    throw error;
+  }
 }
 
 // ---- Shared results (identical across apps) ----
@@ -234,25 +243,42 @@ export function createAppStore(appName) {
     return readJson(WINNING_PROOFS_FILE, []);
   }
 
+  // Queue proof mutations so simultaneous uploads/deletes cannot overwrite
+  // each other's JSON changes within this server process.
+  let winningProofMutation = Promise.resolve();
+  function withWinningProofLock(task) {
+    const result = winningProofMutation.then(task, task);
+    winningProofMutation = result.catch(() => {});
+    return result;
+  }
+
   async function addWinningProof({ filename, caption }) {
-    const list = await getWinningProofs();
-    const entry = {
-      id: randomUUID(),
-      filename,
-      caption: caption || "",
-      uploadedAt: new Date().toISOString(),
-    };
-    const next = [entry, ...list];
-    await writeJson(WINNING_PROOFS_FILE, next);
-    return entry;
+    return withWinningProofLock(async () => {
+      const list = await getWinningProofs();
+      if (list.length >= MAX_WINNING_PROOFS) {
+        const error = new Error(`Maximum of ${MAX_WINNING_PROOFS} winning proofs reached.`);
+        error.code = "WINNING_PROOFS_LIMIT";
+        throw error;
+      }
+      const entry = {
+        id: randomUUID(),
+        filename,
+        caption: caption || "",
+        uploadedAt: new Date().toISOString(),
+      };
+      await writeJson(WINNING_PROOFS_FILE, [entry, ...list]);
+      return entry;
+    });
   }
 
   async function deleteWinningProof(id) {
-    const list = await getWinningProofs();
-    const entry = list.find((e) => e.id === id);
-    const next = list.filter((e) => e.id !== id);
-    await writeJson(WINNING_PROOFS_FILE, next);
-    return { removed: entry, list: next };
+    return withWinningProofLock(async () => {
+      const list = await getWinningProofs();
+      const entry = list.find((e) => e.id === id);
+      const next = list.filter((e) => e.id !== id);
+      await writeJson(WINNING_PROOFS_FILE, next);
+      return { removed: entry, list: next };
+    });
   }
 
   // Testimonials: admin-managed quotes with a profile picture, name and content.

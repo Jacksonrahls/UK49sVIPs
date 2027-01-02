@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api, assetUrl } from "../api";
 import AdminNav from "../components/AdminNav";
 
-const MAX_PROOFS = 4;
+const MAX_PROOFS = 15;
 
 export default function AdminWinningProofs() {
   const navigate = useNavigate();

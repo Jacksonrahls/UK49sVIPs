@@ -187,20 +187,19 @@ export default async function createAdminRouter(store) {
       return res.status(400).json({ success: false, message: "An image file is required (jpeg, png or webp, max 5MB)." });
     }
 
-    const list = await getWinningProofs();
-    if (list.length >= MAX_WINNING_PROOFS) {
-      await fs.unlink(req.file.path).catch(() => {});
-      return res.status(409).json({
-        success: false,
-        message: `Maximum of ${MAX_WINNING_PROOFS} winning proofs — delete one before adding another.`,
+    try {
+      const entry = await addWinningProof({
+        filename: req.file.filename,
+        caption: req.body?.caption,
       });
+      res.status(201).json({ success: true, entry: { ...entry, url: `/uploads/${appName}/${entry.filename}` } });
+    } catch (error) {
+      await fs.unlink(req.file.path).catch(() => {});
+      if (error.code === "WINNING_PROOFS_LIMIT") {
+        return res.status(409).json({ success: false, message: `Maximum of ${MAX_WINNING_PROOFS} winning proofs reached — delete one before adding another.` });
+      }
+      throw error;
     }
-
-    const entry = await addWinningProof({
-      filename: req.file.filename,
-      caption: req.body?.caption,
-    });
-    res.status(201).json({ success: true, entry: { ...entry, url: `/uploads/${appName}/${entry.filename}` } });
   });
 
   router.delete("/winning-proofs/:id", requireAuth, async (req, res) => {
