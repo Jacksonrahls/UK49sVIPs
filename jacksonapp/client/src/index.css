@@ -320,3 +320,77 @@ button.secondary:hover { color: #116b49; border-color: #16845b; }
   .fixed-numbers-card { padding: 20px; }
   .fixed-numbers-card__button { width: 100%; justify-content: center; }
 }
+
+/* High-contrast readability refinement — January 2027 */
+:root {
+  color-scheme: light;
+  --bg: #f5f7fb;
+  --bg-alt: #eef2f7;
+  --panel: #ffffff;
+  --panel-border: #d8e0ea;
+  --text: #14243a;
+  --muted: #52647a;
+  --accent: #0b6b4b;
+  --accent-strong: #16845b;
+  --accent-deep: #084c37;
+  --shadow-sm: 0 3px 12px rgba(18, 38, 63, .08);
+  --shadow-md: 0 12px 28px rgba(18, 38, 63, .13);
+  font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.55;
+}
+html, body { background: #f5f7fb; color: #14243a; }
+body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+.page, .content-page { color: #14243a; }
+.page__header h1, .section-heading h2, .content-page h1, .content-page h2,
+.result-card__name, .fixed-numbers-card__body h2 { color: #102a46; letter-spacing: -.02em; }
+.page__updated, .page__tagline, .result-card__date { color: #52647a; }
+
+/* Result figures: solid dark ink on clean white balls for maximum contrast. */
+.result-card {
+  background: #ffffff;
+  border: 1px solid #d8e0ea;
+  border-top: 4px solid #0b6b4b;
+  box-shadow: 0 4px 14px rgba(16, 42, 70, .09);
+}
+.result-card--brunchtime { border-top-color: #b45309; }
+.result-card--lunchtime { border-top-color: #a21caf; }
+.result-card--drivetime { border-top-color: #5b45b5; }
+.result-card--teatime { border-top-color: #1769aa; }
+.result-card__name { font-size: 1.12rem; font-weight: 750; color: #102a46; }
+.result-card__date { font-size: .9rem; font-weight: 600; color: #52647a; }
+.result-card__balls { gap: 9px; }
+.ball {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border-radius: 50%;
+  background: #e8eef5;
+  border: 2px solid #aebdce;
+  color: #102a46;
+  font-size: 1.12rem;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 2px 5px rgba(16, 42, 70, .12);
+  font-variant-numeric: tabular-nums;
+}
+.ball--bonus {
+  background: #f4c542;
+  border: 2px solid #a66b00;
+  color: #352300;
+  font-weight: 850;
+  box-shadow: 0 2px 6px rgba(122, 78, 0, .2);
+}
+
+/* Make numeric values and table data consistently legible throughout the site. */
+.fixed-numbers-reveal__value { color: #075b40; font-weight: 850; font-size: clamp(1.8rem, 5vw, 2.5rem); font-variant-numeric: tabular-nums; }
+.history__table, .fixed-numbers-table-wrap .history__table { color: #172b45; }
+.history__table th, .fixed-numbers-table-wrap .history__table th { color: #243b56; font-weight: 750; }
+.history__table td, .fixed-numbers-table-wrap .history__table td { color: #263b53; font-weight: 550; font-variant-numeric: tabular-nums; }
+input, textarea, select { color: #14243a; font-size: 1rem; }
+button, .button { font-weight: 700; }
+@media (max-width: 560px) {
+  .result-card { padding: 16px; }
+  .result-card__balls { gap: 7px; }
+  .ball { width: 42px; height: 42px; flex-basis: 42px; font-size: 1.08rem; }
+}
