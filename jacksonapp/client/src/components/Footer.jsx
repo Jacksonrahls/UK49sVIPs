@@ -35,7 +35,7 @@ export default function Footer() {
           <h4>Quick Links</h4>
           <Link to="/how-to-play">How to Play</Link>
           <Link to="/about">About</Link>
-          <Link to="/testimonials">Testimonials</Link>
+          <Link to="/testimonials">Community</Link>
           <Link to="/contact">Contact</Link>
         </div>
 

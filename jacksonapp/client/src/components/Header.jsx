@@ -8,7 +8,7 @@ const NAV_LINKS = [
   { to: "/results", label: "Results" },
   { to: "/how-to-play", label: "How to Play" },
   { to: "/about", label: "About" },
-  { to: "/testimonials", label: "Testimonials" },
+  { to: "/testimonials", label: "Community" },
   { to: "/winning-proofs", label: "Winning Proof" },
   { to: "/contact", label: "Contact" },
   { to: "/chat", label: "Chat with us" },

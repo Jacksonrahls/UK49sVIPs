@@ -161,6 +161,7 @@ export function createAppStore(appName) {
   const FIXED_NUMBERS_FILE = path.join(appDataDir, "fixed-numbers.json");
   const WINNING_PROOFS_FILE = path.join(appDataDir, "winning-proofs.json");
   const TESTIMONIALS_FILE = path.join(appDataDir, "testimonials.json");
+  const COMMUNITY_COMMENTS_FILE = path.join(appDataDir, "community-comments.json");
 
   async function getSettings() {
     const stored = await readJson(SETTINGS_FILE, DEFAULT_SETTINGS);
@@ -292,6 +293,39 @@ export function createAppStore(appName) {
     return { removed: entry, list: next };
   }
 
+  // Community comments are stored separately from owner-authored posts so
+  // public submissions can never bypass moderation or the existing post flow.
+  async function getCommunityComments() {
+    return readJson(COMMUNITY_COMMENTS_FILE, []);
+  }
+
+  async function submitCommunityComment({ name, content, email = "" }) {
+    const list = await getCommunityComments();
+    const entry = {
+      id: randomUUID(), name, content, email,
+      status: "pending",
+      createdAt: new Date().toISOString(),
+    };
+    await writeJson(COMMUNITY_COMMENTS_FILE, [entry, ...list]);
+    return entry;
+  }
+
+  async function moderateCommunityComment(id, status) {
+    const list = await getCommunityComments();
+    const index = list.findIndex((entry) => entry.id === id);
+    if (index === -1) return null;
+    list[index] = { ...list[index], status, moderatedAt: new Date().toISOString() };
+    await writeJson(COMMUNITY_COMMENTS_FILE, list);
+    return list[index];
+  }
+
+  async function deleteCommunityComment(id) {
+    const list = await getCommunityComments();
+    const removed = list.find((entry) => entry.id === id);
+    await writeJson(COMMUNITY_COMMENTS_FILE, list.filter((entry) => entry.id !== id));
+    return removed || null;
+  }
+
   return {
     appName,
     uploadsDir: appUploadsDir,
@@ -309,6 +343,10 @@ export function createAppStore(appName) {
     createTestimonial,
     updateTestimonial,
     deleteTestimonial,
+    getCommunityComments,
+    submitCommunityComment,
+    moderateCommunityComment,
+    deleteCommunityComment,
   };
 }
 

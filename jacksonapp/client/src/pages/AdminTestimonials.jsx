@@ -12,6 +12,8 @@ export default function AdminTestimonials() {
   const editFileInputRef = useRef(null);
 
   const [list, setList] = useState([]);
+  const [comments, setComments] = useState([]);
+  const [moderationFilter, setModerationFilter] = useState("pending");
   const [name, setName] = useState("");
   const [content, setContent] = useState("");
   const [status, setStatus] = useState(null);
@@ -25,8 +27,9 @@ export default function AdminTestimonials() {
 
   async function load() {
     try {
-      const list = await api.getAdminTestimonials();
+      const [list, comments] = await Promise.all([api.getAdminTestimonials(), api.getCommunityModeration()]);
       setList(list);
+      setComments(comments);
     } catch (err) {
       if (err.message.includes("token")) navigate("/admin/login");
       else setError(err.message);
@@ -39,6 +42,21 @@ export default function AdminTestimonials() {
     load();
   }, []);
 
+  async function moderate(id, nextStatus) {
+    setStatus(null); setError(null);
+    try {
+      await api.moderateCommunityComment(id, nextStatus);
+      setStatus(nextStatus === "approved" ? "Comment published to the community." : nextStatus === "rejected" ? "Comment rejected." : "Comment returned to pending review.");
+      await load();
+    } catch (err) { setError(err.message); }
+  }
+
+  async function removeComment(id) {
+    if (!window.confirm("Permanently delete this community comment?")) return;
+    try { await api.deleteCommunityComment(id); setStatus("Comment deleted."); await load(); }
+    catch (err) { setError(err.message); }
+  }
+
   async function handleCreate(e) {
     e.preventDefault();
     const file = fileInputRef.current?.files?.[0];
@@ -49,7 +67,7 @@ export default function AdminTestimonials() {
       return;
     }
     if (!content.trim()) {
-      setError("Testimonial content is required.");
+      setError("Post content is required.");
       return;
     }
     setSaving(true);
@@ -58,7 +76,7 @@ export default function AdminTestimonials() {
       setName("");
       setContent("");
       if (fileInputRef.current) fileInputRef.current.value = "";
-      setStatus("Testimonial added.");
+      setStatus("Official community post published.");
       await load();
     } catch (err) {
       setError(err.message);
@@ -91,7 +109,7 @@ export default function AdminTestimonials() {
       });
       setEditing(null);
       if (editFileInputRef.current) editFileInputRef.current.value = "";
-      setStatus("Testimonial updated.");
+      setStatus("Official community post updated.");
       await load();
     } catch (err) {
       setError(err.message);
@@ -106,7 +124,7 @@ export default function AdminTestimonials() {
     try {
       await api.deleteTestimonial(id);
       if (editing?.id === id) setEditing(null);
-      setStatus("Testimonial deleted.");
+      setStatus("Official community post deleted.");
       await load();
     } catch (err) {
       setError(err.message);
@@ -124,8 +142,27 @@ export default function AdminTestimonials() {
       {status && <p className="success">{status}</p>}
       {error && <p className="error">{error}</p>}
 
+      <section className="panel community-moderation-panel">
+        <div className="community-admin-heading"><div><span className="community-eyebrow">COMMUNITY CONTROL</span><h2>Comment moderation</h2><p>Every visitor submission stays private until you approve it.</p></div><div className="community-admin-count">{comments.filter((c) => c.status === "pending").length} awaiting review</div></div>
+        <div className="community-filter-row">
+          {["pending", "approved", "rejected", "all"].map((filter) => <button key={filter} type="button" className={moderationFilter === filter ? "community-filter is-active" : "community-filter"} onClick={() => setModerationFilter(filter)}>{filter[0].toUpperCase() + filter.slice(1)} ({filter === "all" ? comments.length : comments.filter((c) => c.status === filter).length})</button>)}
+        </div>
+        {comments.filter((c) => moderationFilter === "all" || c.status === moderationFilter).length === 0 ? <p className="community-empty">Nothing in this section.</p> : <div className="community-review-list">
+          {comments.filter((c) => moderationFilter === "all" || c.status === moderationFilter).map((comment) => <article className="community-review-card" key={comment.id}>
+            <div className="community-review-card__top"><div><strong>{comment.name}</strong><span>{comment.email || "No email supplied"}</span></div><span className={`community-status community-status--${comment.status}`}>{comment.status}</span></div>
+            <p>{comment.content}</p><time>{new Date(comment.createdAt).toLocaleString()}</time>
+            <div className="community-review-actions">
+              {comment.status !== "approved" && <button type="button" onClick={() => moderate(comment.id, "approved")}>Approve &amp; publish</button>}
+              {comment.status !== "rejected" && <button type="button" className="secondary" onClick={() => moderate(comment.id, "rejected")}>Reject</button>}
+              {comment.status !== "pending" && <button type="button" className="secondary" onClick={() => moderate(comment.id, "pending")}>Return to pending</button>}
+              <button type="button" className="danger" onClick={() => removeComment(comment.id)}>Delete</button>
+            </div>
+          </article>)}
+        </div>}
+      </section>
+
       <section className="panel">
-        <h2>Add Testimonial</h2>
+        <h2>Publish an official community post</h2>
         <p>
           {list.length}/{MAX_TESTIMONIALS} used.{" "}
           {atLimit && "Delete one below before adding another."}
@@ -150,7 +187,7 @@ export default function AdminTestimonials() {
             />
           </label>
           <label>
-            Testimonial content
+            Post content
             <textarea
               value={content}
               onChange={(e) => setContent(e.target.value)}
@@ -160,7 +197,7 @@ export default function AdminTestimonials() {
             />
           </label>
           <button type="submit" disabled={atLimit || saving}>
-            {saving ? "Saving…" : "Add Testimonial"}
+            {saving ? "Saving…" : "Publish Post"}
           </button>
         </form>
       </section>
@@ -182,7 +219,7 @@ export default function AdminTestimonials() {
               <input value={editName} onChange={(e) => setEditName(e.target.value)} />
             </label>
             <label>
-              Testimonial content
+              Post content
               <textarea
                 value={editContent}
                 onChange={(e) => setEditContent(e.target.value)}
@@ -202,7 +239,7 @@ export default function AdminTestimonials() {
       )}
 
       <section className="panel">
-        <h2>Current Testimonials</h2>
+        <h2>Your Published Posts</h2>
         {list.length === 0 && <p>No testimonials yet.</p>}
         {list.length > 0 && (
           <div className="testimonial-admin-grid">

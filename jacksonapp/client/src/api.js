@@ -103,6 +103,10 @@ export const api = {
   deleteWinningProof: (id) => request(`${APP}/admin/winning-proofs/${id}`, { method: "DELETE" }),
 
   getTestimonials: () => request(`${APP}/testimonials`).then((d) => d.list),
+  submitCommunityComment: (entry) => request(`${APP}/testimonials/comments`, { method: "POST", body: JSON.stringify(entry) }),
+  getCommunityModeration: () => request(`${APP}/testimonials/moderation`).then((d) => d.list),
+  moderateCommunityComment: (id, status) => request(`${APP}/testimonials/moderation/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  deleteCommunityComment: (id) => request(`${APP}/testimonials/moderation/${id}`, { method: "DELETE" }),
   getAdminTestimonials: () => request(`${APP}/admin/testimonials`).then((d) => d.list),
   createTestimonial: (name, content, file) => {
     const formData = new FormData();

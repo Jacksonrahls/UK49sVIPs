@@ -28,7 +28,7 @@ export default function AdminNav() {
           Winning Proofs
         </NavLink>
         <NavLink to="/admin/testimonials" className={({ isActive }) => (isActive ? "is-active" : "")}>
-          Testimonials
+          Community
         </NavLink>
       </nav>
       <button className="secondary" onClick={handleLogout}>
