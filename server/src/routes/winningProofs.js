@@ -10,7 +10,7 @@ export default function createWinningProofsRouter(store) {
       list: list.map((entry) => ({
         id: entry.id,
         caption: entry.caption,
-        url: `/uploads/${store.appName}/${entry.filename}`,
+        url: store.getMediaUrl(entry.filename),
       })),
     });
   });

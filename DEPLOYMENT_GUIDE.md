@@ -111,3 +111,15 @@ Example: `AdminChat.jsx` calls `api.getAdminChats()`. That function in `api.js` 
 ## Chat compatibility update
 
 The public chat accepts either `conversation` or the legacy misspelling `conversion` in the API response. The backend now returns both keys for compatibility. The public Winning Proof gallery is also available at `/winning-proofs` and in the main navigation. After uploading these changes to the connected GitHub branch, redeploy both Render services (backend first, then frontend).
+
+## Important: persistent storage for community posts and winning proofs
+
+The backend must run with a Render Persistent Disk attached to the backend web service. Configure:
+
+- Disk mount path: `/opt/render/project/src/server/storage`
+- `DATA_DIR=/opt/render/project/src/server/storage/data`
+- `UPLOADS_DIR=/opt/render/project/src/server/storage/uploads`
+
+Keep the backend at one running instance when using this JSON-file storage implementation. Do not remove or recreate the persistent disk during deployment. If the disk is not mounted, uploaded images and saved records may disappear on a restart or redeploy.
+
+This repair serializes all community-comment, owner-testimonial, settings, fixed-number and winning-proof changes per data file, uses atomic JSON replacement, and defaults storage to the `server/storage` directory if the environment variables are absent. Community submissions remain pending until approved in the admin moderation screen; they are not public immediately.

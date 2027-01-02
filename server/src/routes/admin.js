@@ -1,7 +1,5 @@
 import { Router } from "express";
 import multer from "multer";
-import { promises as fs } from "fs";
-import path from "path";
 import { randomUUID } from "crypto";
 import { issueToken, requireAuth } from "../auth.js";
 import {
@@ -20,15 +18,10 @@ const EXT_BY_MIME = {
 const PASSCODE_PATTERN = /^\d{5}$/;
 
 export default async function createAdminRouter(store) {
-  const { appName, uploadsDir } = store;
-
-  await fs.mkdir(uploadsDir, { recursive: true });
+  const { appName } = store;
 
   const upload = multer({
-    storage: multer.diskStorage({
-      destination: uploadsDir,
-      filename: (req, file, cb) => cb(null, `${randomUUID()}${EXT_BY_MIME[file.mimetype] || ""}`),
-    }),
+    storage: multer.memoryStorage(),
     limits: { fileSize: 5 * 1024 * 1024 },
     fileFilter: (req, file, cb) => cb(null, Boolean(EXT_BY_MIME[file.mimetype])),
   });
@@ -47,6 +40,9 @@ export default async function createAdminRouter(store) {
     createTestimonial,
     updateTestimonial,
     deleteTestimonial,
+    uploadImage,
+    removeImage,
+    getMediaUrl,
   } = store;
 
   const router = Router();
@@ -178,7 +174,7 @@ export default async function createAdminRouter(store) {
     const list = await getWinningProofs();
     res.json({
       success: true,
-      list: list.map((entry) => ({ ...entry, url: `/uploads/${appName}/${entry.filename}` })),
+      list: list.map((entry) => ({ ...entry, url: getMediaUrl(entry.filename) })),
     });
   });
 
@@ -187,14 +183,14 @@ export default async function createAdminRouter(store) {
       return res.status(400).json({ success: false, message: "An image file is required (jpeg, png or webp, max 5MB)." });
     }
 
+    const filename = `${randomUUID()}${EXT_BY_MIME[req.file.mimetype]}`;
     try {
       const entry = await addWinningProof({
-        filename: req.file.filename,
+        filename, buffer: req.file.buffer, contentType: req.file.mimetype,
         caption: req.body?.caption,
       });
-      res.status(201).json({ success: true, entry: { ...entry, url: `/uploads/${appName}/${entry.filename}` } });
+      res.status(201).json({ success: true, entry: { ...entry, url: getMediaUrl(entry.filename) } });
     } catch (error) {
-      await fs.unlink(req.file.path).catch(() => {});
       if (error.code === "WINNING_PROOFS_LIMIT") {
         return res.status(409).json({ success: false, message: `Maximum of ${MAX_WINNING_PROOFS} winning proofs reached — delete one before adding another.` });
       }
@@ -203,10 +199,7 @@ export default async function createAdminRouter(store) {
   });
 
   router.delete("/winning-proofs/:id", requireAuth, async (req, res) => {
-    const { removed, list } = await deleteWinningProof(req.params.id);
-    if (removed) {
-      await fs.unlink(path.join(uploadsDir, removed.filename)).catch(() => {});
-    }
+    const { list } = await deleteWinningProof(req.params.id);
     res.json({ success: true, list });
   });
 
@@ -216,7 +209,7 @@ export default async function createAdminRouter(store) {
       success: true,
       list: list.map((entry) => ({
         ...entry,
-        url: entry.filename ? `/uploads/${appName}/${entry.filename}` : null,
+        url: getMediaUrl(entry.filename),
       })),
     });
   });
@@ -226,7 +219,7 @@ export default async function createAdminRouter(store) {
     const content = String(req.body?.content || "").trim();
 
     const fail = (status, message) => {
-      if (req.file) fs.unlink(req.file.path).catch(() => {});
+      // Memory uploads need no local-file cleanup.
       return res.status(status).json({ success: false, message });
     };
 
@@ -238,17 +231,18 @@ export default async function createAdminRouter(store) {
       return fail(409, `Maximum of ${MAX_TESTIMONIALS} testimonials — delete one before adding another.`);
     }
 
-    const entry = await createTestimonial({ name, content, filename: req.file?.filename || "" });
+    const filename = req.file ? `${randomUUID()}${EXT_BY_MIME[req.file.mimetype]}` : "";
+    const entry = await createTestimonial({ name, content, filename, buffer: req.file?.buffer, contentType: req.file?.mimetype });
     res.status(201).json({
       success: true,
-      entry: { ...entry, url: entry.filename ? `/uploads/${appName}/${entry.filename}` : null },
+      entry: { ...entry, url: getMediaUrl(entry.filename) },
     });
   });
 
   router.put("/testimonials/:id", requireAuth, upload.single("image"), async (req, res) => {
     const existing = (await getTestimonials()).find((e) => e.id === req.params.id);
     if (!existing) {
-      if (req.file) await fs.unlink(req.file.path).catch(() => {});
+      // Memory upload needs no local-file cleanup.
       return res.status(404).json({ success: false, message: "Not found" });
     }
 
@@ -256,7 +250,7 @@ export default async function createAdminRouter(store) {
     if (req.body?.name !== undefined) {
       const name = String(req.body.name).trim();
       if (!name) {
-        if (req.file) await fs.unlink(req.file.path).catch(() => {});
+        // Memory upload needs no local-file cleanup.
         return res.status(400).json({ success: false, message: "Name is required." });
       }
       update.name = name;
@@ -264,29 +258,27 @@ export default async function createAdminRouter(store) {
     if (req.body?.content !== undefined) {
       const content = String(req.body.content).trim();
       if (!content) {
-        if (req.file) await fs.unlink(req.file.path).catch(() => {});
+        // Memory upload needs no local-file cleanup.
         return res.status(400).json({ success: false, message: "Testimonial content is required." });
       }
       update.content = content;
     }
     if (req.file) {
-      update.filename = req.file.filename;
+      const filename = `${randomUUID()}${EXT_BY_MIME[req.file.mimetype]}`;
+      await uploadImage(filename, req.file.buffer, req.file.mimetype);
+      update.filename = filename;
     }
 
     const entry = await updateTestimonial(req.params.id, update);
 
     // Remove the old image only after the update succeeded, and only if replaced.
-    if (req.file && existing.filename && existing.filename !== req.file.filename) {
-      await fs.unlink(path.join(uploadsDir, existing.filename)).catch(() => {});
-    }
-
-    res.json({ success: true, entry: { ...entry, url: entry.filename ? `/uploads/${appName}/${entry.filename}` : null } });
+    res.json({ success: true, entry: { ...entry, url: getMediaUrl(entry.filename) } });
   });
 
   router.delete("/testimonials/:id", requireAuth, async (req, res) => {
     const { removed, list } = await deleteTestimonial(req.params.id);
     if (removed) {
-      await fs.unlink(path.join(uploadsDir, removed.filename)).catch(() => {});
+      await removeImage(removed.filename).catch(() => {});
     }
     res.json({ success: true, list });
   });

@@ -12,7 +12,7 @@ export default function createTestimonialsRouter(store) {
     ]);
     const publishedPosts = posts.map((entry) => ({
       id: entry.id, name: entry.name, content: entry.content,
-      url: entry.filename ? `/uploads/${store.appName}/${entry.filename}` : null,
+      url: store.getMediaUrl(entry.filename),
       createdAt: entry.createdAt, kind: "owner-post", authorLabel: "UK49s VIP Team",
     }));
     const approvedComments = comments.filter((entry) => entry.status === "approved").map((entry) => ({

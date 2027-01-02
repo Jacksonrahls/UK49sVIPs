@@ -3,11 +3,14 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { randomUUID } from "crypto";
 import { BASE_APP } from "./apps.js";
+import { supabaseEnabled, listContent, insertContent, updateContent, deleteContent, uploadMedia, deleteMedia, mediaUrl } from "./supabase.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "..", "data");
+const STORAGE_ROOT = process.env.RENDER ? path.join(__dirname, "..", "storage") : path.join(__dirname, "..", "storage");
+// Production defaults deliberately point inside the Render persistent-disk mount.
+const DATA_DIR = process.env.DATA_DIR || path.join(STORAGE_ROOT, "data");
 const RESULTS_FILE = path.join(DATA_DIR, "results.json");
-export const UPLOADS_ROOT = process.env.UPLOADS_DIR || path.join(__dirname, "..", "uploads");
+export const UPLOADS_ROOT = process.env.UPLOADS_DIR || path.join(STORAGE_ROOT, "uploads");
 export const MAX_WINNING_PROOFS = 15;
 export const MAX_TESTIMONIALS = 10;
 
@@ -77,6 +80,17 @@ async function writeJson(file, data) {
     await fs.unlink(tempFile).catch(() => {});
     throw error;
   }
+}
+
+// Serialize each read-modify-write transaction. Atomic rename alone is not
+// enough: two simultaneous requests could otherwise read the same old list
+// and the later write would silently erase the earlier request.
+const mutationQueues = new Map();
+function withFileMutationLock(file, task) {
+  const previous = mutationQueues.get(file) || Promise.resolve();
+  const current = previous.then(task, task);
+  mutationQueues.set(file, current.catch(() => {}));
+  return current;
 }
 
 // ---- Shared results (identical across apps) ----
@@ -183,6 +197,7 @@ export function createAppStore(appName) {
   }
 
   async function saveSettings(partial) {
+    return withFileMutationLock(SETTINGS_FILE, async () => {
     const current = await getSettings();
     const next = {
       ...current,
@@ -191,6 +206,7 @@ export function createAppStore(appName) {
     };
     await writeJson(SETTINGS_FILE, next);
     return next;
+    });
   }
 
   // Fixed Numbers: passcode-gated content. Each entry is a 5-digit passcode
@@ -200,6 +216,7 @@ export function createAppStore(appName) {
   }
 
   async function createFixedNumber({ passcode, numbers, label }) {
+    return withFileMutationLock(FIXED_NUMBERS_FILE, async () => {
     const list = await getFixedNumbers();
     const entry = {
       id: randomUUID(),
@@ -212,9 +229,11 @@ export function createAppStore(appName) {
     const next = [entry, ...list];
     await writeJson(FIXED_NUMBERS_FILE, next);
     return entry;
+    });
   }
 
   async function updateFixedNumber(id, partial) {
+    return withFileMutationLock(FIXED_NUMBERS_FILE, async () => {
     const list = await getFixedNumbers();
     const idx = list.findIndex((e) => e.id === id);
     if (idx === -1) return null;
@@ -222,13 +241,16 @@ export function createAppStore(appName) {
     list[idx] = updated;
     await writeJson(FIXED_NUMBERS_FILE, list);
     return updated;
+    });
   }
 
   async function deleteFixedNumber(id) {
+    return withFileMutationLock(FIXED_NUMBERS_FILE, async () => {
     const list = await getFixedNumbers();
     const next = list.filter((e) => e.id !== id);
     await writeJson(FIXED_NUMBERS_FILE, next);
     return next;
+    });
   }
 
   async function findActiveFixedNumberByPasscode(passcode) {
@@ -236,125 +258,114 @@ export function createAppStore(appName) {
     return list.find((e) => e.passcode === passcode && e.active) || null;
   }
 
-  // Winning Proof images: max MAX_WINNING_PROOFS at a time, admin must delete
-  // one before adding another. Files live in this app's uploads dir; this list
-  // just tracks metadata (id -> filename) for ordering and cleanup.
+  // Supabase-backed community content and winning proofs. When Supabase is
+  // configured, these records and their images survive Render restarts.
+  function requireSupabase() {
+    if (!supabaseEnabled) throw new Error("Persistent storage is unavailable: configure Supabase on the backend.");
+  }
+
   async function getWinningProofs() {
-    return readJson(WINNING_PROOFS_FILE, []);
+    requireSupabase();
+    return listContent(appName, "winning-proof");
   }
 
-  // Queue proof mutations so simultaneous uploads/deletes cannot overwrite
-  // each other's JSON changes within this server process.
-  let winningProofMutation = Promise.resolve();
-  function withWinningProofLock(task) {
-    const result = winningProofMutation.then(task, task);
-    winningProofMutation = result.catch(() => {});
-    return result;
-  }
-
-  async function addWinningProof({ filename, caption }) {
-    return withWinningProofLock(async () => {
-      const list = await getWinningProofs();
-      if (list.length >= MAX_WINNING_PROOFS) {
-        const error = new Error(`Maximum of ${MAX_WINNING_PROOFS} winning proofs reached.`);
-        error.code = "WINNING_PROOFS_LIMIT";
-        throw error;
-      }
-      const entry = {
-        id: randomUUID(),
-        filename,
-        caption: caption || "",
-        uploadedAt: new Date().toISOString(),
-      };
-      await writeJson(WINNING_PROOFS_FILE, [entry, ...list]);
-      return entry;
-    });
+  async function addWinningProof({ filename, caption, buffer, contentType }) {
+    requireSupabase();
+    const list = await getWinningProofs();
+    if (list.length >= MAX_WINNING_PROOFS) {
+      const error = new Error(`Maximum of ${MAX_WINNING_PROOFS} winning proofs reached.`);
+      error.code = "WINNING_PROOFS_LIMIT";
+      throw error;
+    }
+    const entry = { id: randomUUID(), filename, caption: caption || "", uploadedAt: new Date().toISOString() };
+    if (buffer) await uploadMedia(appName, filename, buffer, contentType || "application/octet-stream");
+    try { await insertContent(appName, "winning-proof", entry); }
+    catch (error) { if (buffer) await deleteMedia(appName, filename).catch(() => {}); throw error; }
+    return entry;
   }
 
   async function deleteWinningProof(id) {
-    return withWinningProofLock(async () => {
-      const list = await getWinningProofs();
-      const entry = list.find((e) => e.id === id);
-      const next = list.filter((e) => e.id !== id);
-      await writeJson(WINNING_PROOFS_FILE, next);
-      return { removed: entry, list: next };
-    });
+    requireSupabase();
+    const removed = await deleteContent(appName, "winning-proof", id);
+    if (removed?.filename) await deleteMedia(appName, removed.filename);
+    return { removed, list: await getWinningProofs() };
   }
 
-  // Testimonials: admin-managed quotes with a profile picture, name and content.
-  // Max MAX_TESTIMONIALS at a time. Images live in this app's uploads dir.
   async function getTestimonials() {
-    return readJson(TESTIMONIALS_FILE, []);
+    requireSupabase();
+    return listContent(appName, "owner-post");
   }
 
-  async function createTestimonial({ name, content, filename }) {
-    const list = await getTestimonials();
-    const entry = {
-      id: randomUUID(),
-      name,
-      content,
-      filename: filename || "",
-      createdAt: new Date().toISOString(),
-    };
-    const next = [entry, ...list];
-    await writeJson(TESTIMONIALS_FILE, next);
+  async function createTestimonial({ name, content, filename, buffer, contentType }) {
+    requireSupabase();
+    const entry = { id: randomUUID(), name, content, filename: filename || "", createdAt: new Date().toISOString() };
+    if (buffer && filename) await uploadMedia(appName, filename, buffer, contentType || "application/octet-stream");
+    try { await insertContent(appName, "owner-post", entry); }
+    catch (error) { if (filename) await deleteMedia(appName, filename).catch(() => {}); throw error; }
     return entry;
   }
 
   async function updateTestimonial(id, partial) {
+    requireSupabase();
     const list = await getTestimonials();
-    const idx = list.findIndex((e) => e.id === id);
-    if (idx === -1) return null;
-    const updated = { ...list[idx], ...partial };
-    list[idx] = updated;
-    await writeJson(TESTIMONIALS_FILE, list);
-    return updated;
+    const existing = list.find((entry) => entry.id === id);
+    if (!existing) return null;
+    const updated = { ...existing, ...partial };
+    const saved = await updateContent(appName, "owner-post", id, updated);
+    if (saved && existing.filename && updated.filename && existing.filename !== updated.filename) {
+      await deleteMedia(appName, existing.filename);
+    }
+    return saved;
   }
 
   async function deleteTestimonial(id) {
-    const list = await getTestimonials();
-    const entry = list.find((e) => e.id === id);
-    const next = list.filter((e) => e.id !== id);
-    await writeJson(TESTIMONIALS_FILE, next);
-    return { removed: entry, list: next };
+    requireSupabase();
+    const removed = await deleteContent(appName, "owner-post", id);
+    if (removed?.filename) await deleteMedia(appName, removed.filename);
+    return { removed, list: await getTestimonials() };
   }
 
-  // Community comments are stored separately from owner-authored posts so
-  // public submissions can never bypass moderation or the existing post flow.
   async function getCommunityComments() {
-    return readJson(COMMUNITY_COMMENTS_FILE, []);
+    requireSupabase();
+    return listContent(appName, "community-comment");
   }
 
   async function submitCommunityComment({ name, content, email = "" }) {
-    const list = await getCommunityComments();
-    const entry = {
-      id: randomUUID(), name, content, email,
-      status: "pending",
-      createdAt: new Date().toISOString(),
-    };
-    await writeJson(COMMUNITY_COMMENTS_FILE, [entry, ...list]);
+    requireSupabase();
+    const entry = { id: randomUUID(), name, content, email, status: "pending", createdAt: new Date().toISOString() };
+    await insertContent(appName, "community-comment", entry);
     return entry;
   }
 
   async function moderateCommunityComment(id, status) {
+    requireSupabase();
     const list = await getCommunityComments();
-    const index = list.findIndex((entry) => entry.id === id);
-    if (index === -1) return null;
-    list[index] = { ...list[index], status, moderatedAt: new Date().toISOString() };
-    await writeJson(COMMUNITY_COMMENTS_FILE, list);
-    return list[index];
+    const existing = list.find((entry) => entry.id === id);
+    if (!existing) return null;
+    return updateContent(appName, "community-comment", id, { ...existing, status, moderatedAt: new Date().toISOString() });
   }
 
   async function deleteCommunityComment(id) {
-    const list = await getCommunityComments();
-    const removed = list.find((entry) => entry.id === id);
-    await writeJson(COMMUNITY_COMMENTS_FILE, list.filter((entry) => entry.id !== id));
-    return removed || null;
+    requireSupabase();
+    return deleteContent(appName, "community-comment", id);
+  }
+
+  function getMediaUrl(filename) { return mediaUrl(appName, filename); }
+  async function uploadImage(filename, buffer, contentType) {
+    requireSupabase();
+    return uploadMedia(appName, filename, buffer, contentType);
+  }
+  async function removeImage(filename) {
+    requireSupabase();
+    return deleteMedia(appName, filename);
   }
 
   return {
     appName,
     uploadsDir: appUploadsDir,
+    getMediaUrl,
+    uploadImage,
+    removeImage,
     getSettings,
     saveSettings,
     getFixedNumbers,
